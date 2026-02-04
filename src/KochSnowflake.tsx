@@ -5,6 +5,34 @@ interface Complex {
   imag: number;
 }
 
+function signedArea(pts: { x: number; y: number }[]) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+function normalizeVerticesClockwiseFromApex(pts: { x: number; y: number }[]) {
+  if (pts.length === 0) return pts;
+
+  let apexIndex = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i];
+    const a = pts[apexIndex];
+    if (p.y > a.y || (p.y === a.y && p.x < a.x)) {
+      apexIndex = i;
+    }
+  }
+
+  const rotated = pts.slice(apexIndex).concat(pts.slice(0, apexIndex));
+  if (signedArea(rotated) < 0) return rotated;
+  if (rotated.length === 1) return rotated;
+  return [rotated[0], ...rotated.slice(1).reverse()];
+}
+
 function add(a: Complex, b: Complex): Complex {
   return { real: a.real + b.real, imag: a.imag + b.imag };
 }
@@ -21,7 +49,11 @@ function mulScalar(a: Complex, s: number): Complex {
   return { real: a.real * s, imag: a.imag * s };
 }
 
-export function generateKoch(order: number, size: number): { x: number; y: number }[] {
+function generateKochInternal(
+  order: number,
+  size: number,
+  inverted: boolean
+): { x: number; y: number }[] {
   if (order < 0) {
     throw new RangeError('order must be >= 0');
   }
@@ -37,7 +69,7 @@ export function generateKoch(order: number, size: number): { x: number; y: numbe
         return { real: scaleFactor * c, imag: scaleFactor * s };
       });
     } else {
-      const ZR: Complex = { real: 0.5, imag: -0.5 * Math.sqrt(3) / 3 };
+      const ZR: Complex = { real: 0.5, imag: (inverted ? 1 : -1) * (0.5 * Math.sqrt(3) / 3) };
       const p1 = kochSnowflakeComplex(ord - 1);
       const p2: Complex[] = [];
       for (let i = 0; i < p1.length; i++) {
@@ -57,15 +89,22 @@ export function generateKoch(order: number, size: number): { x: number; y: numbe
   }
 
   const points = kochSnowflakeComplex(order);
-  return points.map(p => ({ x: p.real, y: p.imag }));
+  return normalizeVerticesClockwiseFromApex(points.map(p => ({ x: p.real, y: p.imag })));
+}
+
+export function generateKoch(order: number, size: number): { x: number; y: number }[] {
+  return generateKochInternal(order, size, false);
 }
 
 interface KochSnowflakeProps {
   order?: number;
+  inverted?: boolean;
+  size?: number;
 }
 
-export default function KochSnowflake({ order = 5 }: KochSnowflakeProps) {
-  const points = generateKoch(order, 300);
+export default function KochSnowflake({ order = 5, inverted = false, size = 300 }: KochSnowflakeProps) {
+  const points = generateKochInternal(order, 300, inverted);
+  const viewBoxSize = 300;
 
   // Compute bounding box
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -77,7 +116,7 @@ export default function KochSnowflake({ order = 5 }: KochSnowflakeProps) {
   }
   const width = maxX - minX;
   const height = maxY - minY;
-  const scale = 300 / Math.max(width, height);
+  const scale = viewBoxSize / Math.max(width, height);
 
   // Transform points
   const transformedPoints = points.map(p => ({
@@ -88,8 +127,8 @@ export default function KochSnowflake({ order = 5 }: KochSnowflakeProps) {
   // Center
   const newWidth = width * scale;
   const newHeight = height * scale;
-  const offsetX = (300 - newWidth) / 2;
-  const offsetY = (300 - newHeight) / 2;
+  const offsetX = (viewBoxSize - newWidth) / 2;
+  const offsetY = (viewBoxSize - newHeight) / 2;
   const finalPoints = transformedPoints.map(p => ({
     x: p.x + offsetX,
     y: p.y + offsetY,
@@ -101,7 +140,7 @@ export default function KochSnowflake({ order = 5 }: KochSnowflakeProps) {
     .join(' ')} Z`;
 
   return (
-    <svg viewBox="0 0 300 300" width="300" height="300">
+    <svg viewBox="0 0 300 300" width={size} height={size}>
       <path
         d={pathData}
         fill="lightskyblue"
